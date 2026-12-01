@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getSupabaseAuthClient } from '@/lib/supabase-auth-client'
 import { getSupabaseAdmin } from '@/lib/supabase-admin'
 import { resolvePlatformRole, type PlatformRole } from '@/lib/roles'
 
@@ -29,15 +28,21 @@ export async function POST(request: NextRequest) {
       university,
     } = body
 
-    if (!name || !email || !password) {
+    const cleanName = String(name || '').trim()
+    const cleanEmail = String(email || '').toLowerCase().trim()
+
+    if (!cleanName || !cleanEmail || !password) {
       return NextResponse.json({ error: 'Ism, email va parol kiritilishi shart' }, { status: 400 })
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return NextResponse.json({ error: "To'g'ri email manzilini kiriting" }, { status: 400 })
     }
 
     if (String(password).length < 6) {
       return NextResponse.json({ error: 'Parol kamida 6 ta belgidan iborat bo‘lishi kerak' }, { status: 400 })
     }
 
-    const cleanEmail = email.toLowerCase().trim()
     const cleanPhone = (phone || '').trim()
     const cleanCity = (city || '').trim()
 
@@ -97,7 +102,14 @@ export async function POST(request: NextRequest) {
     }
 
     // ── 4. ADVOKAT BO‘LMOQCHI BO‘LGAN TALABA (YOSH ADVOKAT): Maxsus parol va OTM majburiy ──
-    let inviteRecord: any = null
+    let inviteRecord: {
+      id?: string
+      university?: string
+      faculty?: string
+      study_year?: number
+      student_id_code?: string
+      status?: string
+    } | null = null
     if (validatedRole === 'law_student') {
       if (!university?.trim()) {
         return NextResponse.json(
@@ -139,27 +151,46 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const supabase = getSupabaseAuthClient()
-
-    const { data, error } = await supabase.auth.signUp({
+    // registered_users jadvalidagi role ustuni ('USER', 'ADMIN', 'SUPER_ADMIN')
+    // bilan cheklangan (on_auth_user_created trigger shu maydonni yozadi).
+    const { data, error } = await admin.auth.admin.createUser({
       email: cleanEmail,
       password,
-      options: {
-        data: {
-          name,
-          full_name: name,
-          role: validatedRole,
-          platform_role: validatedRole,
-          subscription_plan: 'free',
-        },
+      email_confirm: true,
+      user_metadata: {
+        name: cleanName,
+        full_name: cleanName,
+        role: 'USER',
+        platform_role: validatedRole,
+        subscription_plan: 'free',
       },
     })
 
     if (error) {
-      let message = 'Signup failed'
-      const code = error.message || ''
-      if (code.includes('already registered')) message = "Bu email allaqachon ro'yxatdan o'tgan"
-      return NextResponse.json({ error: message }, { status: 400 })
+      const code = (error.message || '').toLowerCase()
+      if (code.includes('already registered') || code.includes('already been registered') || code.includes('already exists')) {
+        return NextResponse.json({ error: "Bu email allaqachon ro'yxatdan o'tgan" }, { status: 409 })
+      }
+      if (code.includes('rate limit') || code.includes('rate_limit')) {
+        return NextResponse.json(
+          { error: "Juda ko'p urinishlar. Birozdan so'ng qayta urinib ko'ring." },
+          { status: 429 }
+        )
+      }
+      if (code.includes('password') || code.includes('6 characters')) {
+        return NextResponse.json(
+          { error: "Parol kamida 6 ta belgidan iborat bo'lishi kerak" },
+          { status: 400 }
+        )
+      }
+      if (code.includes('invalid') && code.includes('email')) {
+        return NextResponse.json({ error: "Email manzili formati noto'g'ri" }, { status: 400 })
+      }
+      console.error('[signup] createUser error:', error.message)
+      return NextResponse.json(
+        { error: error.message || "Ro'yxatdan o'tishda xatolik yuz berdi" },
+        { status: 400 }
+      )
     }
 
     if (!data?.user) {
@@ -169,19 +200,15 @@ export async function POST(request: NextRequest) {
     const userId = data.user.id
     const now = new Date().toISOString()
 
-    // Emailni avtomatik tasdiqlash
+    // Profil ma'lumotlarini registered_users va tegishli jadvallarga saqlash
     try {
-      if (!data.session) {
-        await admin.auth.admin.updateUserById(userId, { email_confirm: true }).catch(() => {})
-      }
-
-      // 1. registered_users jadvaliga aniq rolni yozish
+      // 1. registered_users jadvaliga yozish ('USER' — DB CHECK constraint bilan mos)
       await admin.from('registered_users').upsert({
         id: userId,
         email: cleanEmail,
-        name: name,
-        full_name: name,
-        role: validatedRole,
+        name: cleanName,
+        full_name: cleanName,
+        role: 'USER',
         ...(cleanPhone ? { phone: cleanPhone } : {}),
         ...(cleanCity ? { city: cleanCity } : {}),
         is_active: true,
@@ -260,11 +287,12 @@ export async function POST(request: NextRequest) {
         success: true,
         message: 'Muvaffaqiyatli ro‘yxatdan o‘tdingiz',
         user: { id: userId, email: cleanEmail, role: validatedRole },
-        needsEmailConfirmation: !data.session,
+        needsEmailConfirmation: false,
       },
       { status: 201 }
     )
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message || 'Xatolik yuz berdi' }, { status: 500 })
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Xatolik yuz berdi'
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }
