@@ -3,7 +3,7 @@
 import { useState, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { authService } from '@/services/supabase-auth'
-import { isAdminRole, getRoleDashboardPath, PlatformRole } from '@/lib/roles'
+import { getRoleDashboardPath } from '@/lib/roles'
 import { useAuth } from '@/app/providers'
 import { useRealtimeStats } from '@/hooks/useRealtimeStats'
 import AnimatedCounter from '@/components/AnimatedCounter'
@@ -136,6 +136,64 @@ function AuthInput({
   )
 }
 
+function LockIcon() {
+  return (
+    <svg
+      className="w-4 h-4"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    >
+      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+      <path d="M7 11V7a5 5 0 0110 0v4" />
+    </svg>
+  )
+}
+
+function PasswordToggleButton({
+  visible,
+  onToggle,
+}: {
+  visible: boolean
+  onToggle: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      className="text-gray-400 hover:text-gray-600 transition-colors p-0.5"
+      tabIndex={-1}
+      aria-label={visible ? 'Parolni yashirish' : "Parolni ko'rsatish"}
+    >
+      {visible ? (
+        <svg
+          className="w-4 h-4"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94" />
+          <path d="M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19" />
+          <line x1="1" y1="1" x2="23" y2="23" />
+        </svg>
+      ) : (
+        <svg
+          className="w-4 h-4"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      )}
+    </button>
+  )
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    MAIN SIGN IN CONTENT
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -150,15 +208,10 @@ function SignInContent() {
   const [mode, setMode] = useState<'login' | 'register'>(initialMode)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [name, setName] = useState('')
-  const [selectedRole, setSelectedRole] = useState<PlatformRole>('student')
-  const [licenseNumber, setLicenseNumber] = useState('')
-  const [barAssociation, setBarAssociation] = useState('Toshkent shahar advokatlar palatasi')
-  const [specialCode, setSpecialCode] = useState('')
-  const [phone, setPhone] = useState('')
-  const [university, setUniversity] = useState('Toshkent davlat yuridik universiteti (TDYU)')
-  const [city, setCity] = useState('Toshkent')
   const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [error, setError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isGoogleLoading, setIsGoogleLoading] = useState(false)
@@ -229,62 +282,31 @@ function SignInContent() {
           return
         }
 
-        if (!phone.trim() || phone.trim().length < 7) {
-          setError('Aniq telefon raqamingizni kiriting')
+        if (password.length < 6) {
+          setError("Parol kamida 6 ta belgidan iborat bo'lishi kerak")
           setIsSubmitting(false)
           return
         }
 
-        // Vaqtinchalik faqat talabalar tizimi faol (tekshiruvlar saqlab qo'yildi):
-        /*
-        if (selectedRole === 'citizen') {
-          if (!city.trim()) {
-            setError('Shahar yoki viloyatingizni kiriting')
-            setIsSubmitting(false)
-            return
-          }
+        if (password !== confirmPassword) {
+          setError('Kiritilgan parollar mos kelmadi')
+          setIsSubmitting(false)
+          return
         }
 
-        if (selectedRole === 'advocate') {
-          if (!licenseNumber.trim() || !barAssociation.trim()) {
-            setError("Advokat sifatida ro'yxatdan o'tish uchun Litsenziya raqami va Advokatlar palatasi bo'linmasi kiritilishi shart")
-            setIsSubmitting(false)
-            return
-          }
-        }
-
-        if (selectedRole === 'law_student') {
-          if (!university.trim()) {
-            setError('Yuridik OTM nomini kiriting')
-            setIsSubmitting(false)
-            return
-          }
-          if (!specialCode.trim()) {
-            setError("Advokat bo‘lmoqchi bo‘lgan talabalar (Yosh advokatlar) faqat maxsus taklifnoma paroli orqali ro'yxatdan o'tishlari mumkin. Parolni kiriting.")
-            setIsSubmitting(false)
-            return
-          }
-        }
-        */
-
-        const result = await authService.signUp(email, password, name, selectedRole, {
-          licenseNumber,
-          barAssociation,
-          phone,
-          specialCode,
-          university,
-          city,
-        })
+        const result = await authService.signUp(email, password, name.trim())
         if (result.success) {
           if (result.needsEmailConfirmation) {
             setSuccessMsg(
               "Ro'yxatdan o'tish muvaffaqiyatli! Tasdiqlash xati emailingizga yuborildi."
             )
             setMode('login')
+            setConfirmPassword('')
             setTimeout(() => setSuccessMsg(''), 8000)
           } else {
             setSuccessMsg("Ro'yxatdan o'tish muvaffaqiyatli!")
-            setTimeout(() => router.push(getRoleDashboardPath(selectedRole)), 1500)
+            const role = result.data?.platformRole || result.data?.role
+            setTimeout(() => router.push(getRoleDashboardPath(role)), 1500)
           }
         } else {
           setError(result.error || "Ro'yxatdan o'tish xatosi")
@@ -323,26 +345,6 @@ function SignInContent() {
     setIsGoogleLoading(true)
     setError('')
     try {
-      if (mode === 'register') {
-        if (selectedRole === 'advocate') {
-          setError("Advokatlar birinchi marta litsenziya ma'lumotlarini to'ldirib ro'yxatdan o'tishlari shart. Ro'yxatdan o'tgach, Google orqali kirsangiz avtomatik Advokat kabinetiga o'tasiz.")
-          setIsGoogleLoading(false)
-          return
-        }
-        if (selectedRole === 'law_student') {
-          setError("Advokat bo‘lmoqchi bo‘lgan talabalar (Yosh advokatlar) faqat maxsus taklifnoma paroli bilan ro'yxatdan o'tadilar. Parolni kiritib ro'yxatdan o'ting.")
-          setIsGoogleLoading(false)
-          return
-        }
-        localStorage.setItem('preferred_auth_role', selectedRole)
-      } else {
-        // Agar talaba tanlangan tursa, Google orqali kirganda ham student rolini saqlash
-        if (selectedRole === 'student') {
-          localStorage.setItem('preferred_auth_role', 'student')
-        } else {
-          localStorage.removeItem('preferred_auth_role')
-        }
-      }
       const result = await authService.signInWithGoogle()
       if (result.success && result.data) {
         const role = (result.data as any)?.platformRole || result.data.role
@@ -798,155 +800,26 @@ function SignInContent() {
             {/* Form */}
             <form onSubmit={handleSubmit} className="space-y-4">
               {mode === 'register' && (
-                <>
-                  <div className="space-y-1.5 pb-1">
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Platformadagi rolingiz:
-                    </label>
-                    <div className="p-3 rounded-xl border-2 border-indigo-600 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 ring-2 ring-indigo-500/20 flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-2xl">🎓</span>
-                        <div>
-                          <div className="font-bold text-xs flex items-center gap-1.5">
-                            Yurisprudensiya & Huquq Talabasi
-                            <span className="text-[10px] px-2 py-0.2 rounded-full bg-indigo-600 text-white font-semibold">
-                              Faol tizim
-                            </span>
-                          </div>
-                          <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
-                            Virtual Sud, IRAC kazus tahlili & amaliyot
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Vaqtinchalik to'xtatildi (Kelgusi bosqichlar uchun saqlab qo'yildi):
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <button onClick={() => setSelectedRole('student')}>Talaba</button>
-                      <button onClick={() => setSelectedRole('citizen')}>Fuqaro</button>
-                      <button onClick={() => setSelectedRole('law_student')}>Yosh Advokat</button>
-                      <button onClick={() => setSelectedRole('advocate')}>Advokat</button>
-                    </div>
-                    */}
-                  </div>
-
-                  {/* Advokat uchun maxsus litsenziya xabarnomasi va maydonlari */}
-                  {selectedRole === 'advocate' && (
-                    <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 rounded-xl space-y-2.5 text-xs animate-in fade-in">
-                      <p className="text-[11px] text-emerald-800 dark:text-emerald-300 font-medium leading-relaxed">
-                        ⚖️ Advokatlar dastlabki kirishda litsenziya ma'lumotlarini to'ldirib ro'yxatdan o'tadilar. Ro'yxatdan o'tgach, Google orqali kirsangiz ham avtomatik Advokat tizimiga yo'naltirilasiz.
-                      </p>
-                      <AuthInput
-                        label="Litsenziya raqami *"
-                        type="text"
-                        value={licenseNumber}
-                        onChange={setLicenseNumber}
-                        placeholder="Masalan: ADV-UZ-004521"
-                        required
-                        icon={<span className="text-xs">📜</span>}
-                      />
-                      <AuthInput
-                        label="Advokatlar palatasi bo‘linmasi *"
-                        type="text"
-                        value={barAssociation}
-                        onChange={setBarAssociation}
-                        placeholder="Toshkent shahar advokatlar palatasi"
-                        required
-                        icon={<span className="text-xs">🏛️</span>}
-                      />
-                      <AuthInput
-                        label="Telefon raqami"
-                        type="tel"
-                        value={phone}
-                        onChange={setPhone}
-                        placeholder="+998 90 123 45 67"
-                        icon={<span className="text-xs">📞</span>}
-                      />
-                    </div>
-                  )}
-
-                  {/* Yosh advokat / Advokat bo‘lmoqchi talaba uchun maxsus parol maydoni */}
-                  {selectedRole === 'law_student' && (
-                    <div className="p-3 bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/50 rounded-xl space-y-2.5 text-xs animate-in fade-in">
-                      <p className="text-[11px] text-indigo-800 dark:text-indigo-300 font-medium leading-relaxed">
-                        🎓 Advokat bo‘lmoqchi bo‘lgan talabalar (Yosh advokatlar) tizimga faqat maxsus taklifnoma paroli orqali a'zo bo'ladilar.
-                      </p>
-                      <AuthInput
-                        label="Maxsus taklifnoma paroli (Vaucher kodi) *"
-                        type="text"
-                        value={specialCode}
-                        onChange={setSpecialCode}
-                        placeholder="Masalan: YOSH-ADVOKAT-2026 yoki INV-..."
-                        required
-                        icon={<span className="text-xs">🔑</span>}
-                      />
-                      <AuthInput
-                        label="OTM Nomi"
-                        type="text"
-                        value={university}
-                        onChange={setUniversity}
-                        placeholder="Toshkent davlat yuridik universiteti (TDYU)"
-                        icon={<span className="text-xs">🏫</span>}
-                      />
-                    </div>
-                  )}
-
-                  {/* Umumiy talaba uchun maydon (ixtiyoriy) */}
-                  {selectedRole === 'student' && (
-                    <div className="space-y-2">
-                      <AuthInput
-                        label="Ta'lim muassasasi (OTM) (ixtiyoriy)"
-                        type="text"
-                        value={university}
-                        onChange={setUniversity}
-                        placeholder="Universitet yoki litsey nomi (ixtiyoriy)"
-                        icon={<span className="text-xs">🏫</span>}
-                      />
-                    </div>
-                  )}
-
-                  {/* Fuqaro uchun maydon */}
-                  {selectedRole === 'citizen' && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <AuthInput
-                        label="Telefon raqami"
-                        type="tel"
-                        value={phone}
-                        onChange={setPhone}
-                        placeholder="+998 90 123 45 67"
-                        icon={<span className="text-xs">📞</span>}
-                      />
-                      <AuthInput
-                        label="Shahar / Viloyat"
-                        type="text"
-                        value={city}
-                        onChange={setCity}
-                        placeholder="Toshkent"
-                        icon={<span className="text-xs">📍</span>}
-                      />
-                    </div>
-                  )}
-
-                  <AuthInput
-                    label="Ismingiz"
-                    type="text"
-                    value={name}
-                    onChange={setName}
-                    placeholder="Ismingizni kiriting"
-                    icon={
-                      <svg
-                        className="w-4 h-4"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.5"
-                      >
-                        <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" />
-                        <circle cx="12" cy="7" r="4" />
-                      </svg>
-                    }
-                  />
-                </>
+                <AuthInput
+                  label="Ismingiz"
+                  type="text"
+                  value={name}
+                  onChange={setName}
+                  placeholder="Ismingizni kiriting"
+                  required
+                  icon={
+                    <svg
+                      className="w-4 h-4"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                    >
+                      <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" />
+                      <circle cx="12" cy="7" r="4" />
+                    </svg>
+                  }
+                />
               )}
 
               <AuthInput
@@ -978,53 +851,33 @@ function SignInContent() {
                 placeholder="Parolingizni kiriting"
                 required
                 minLength={6}
-                icon={
-                  <svg
-                    className="w-4 h-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  >
-                    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                    <path d="M7 11V7a5 5 0 0110 0v4" />
-                  </svg>
-                }
+                icon={<LockIcon />}
                 rightElement={
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="text-gray-400 hover:text-gray-600 transition-colors p-0.5"
-                    tabIndex={-1}
-                    aria-label={showPassword ? 'Parolni yashirish' : "Parolni ko'rsatish"}
-                  >
-                    {showPassword ? (
-                      <svg
-                        className="w-4 h-4"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                      >
-                        <path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94" />
-                        <path d="M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19" />
-                        <line x1="1" y1="1" x2="23" y2="23" />
-                      </svg>
-                    ) : (
-                      <svg
-                        className="w-4 h-4"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                      >
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                        <circle cx="12" cy="12" r="3" />
-                      </svg>
-                    )}
-                  </button>
+                  <PasswordToggleButton
+                    visible={showPassword}
+                    onToggle={() => setShowPassword(!showPassword)}
+                  />
                 }
               />
+
+              {mode === 'register' && (
+                <AuthInput
+                  label="Parolni tasdiqlang"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={setConfirmPassword}
+                  placeholder="Parolni qayta kiriting"
+                  required
+                  minLength={6}
+                  icon={<LockIcon />}
+                  rightElement={
+                    <PasswordToggleButton
+                      visible={showConfirmPassword}
+                      onToggle={() => setShowConfirmPassword(!showConfirmPassword)}
+                    />
+                  }
+                />
+              )}
 
               {/* Remember + Forgot */}
               {mode === 'login' && (
@@ -1061,7 +914,7 @@ function SignInContent() {
                 {isSubmitting ? (
                   <>
                     <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Kirilmoqda...
+                    {mode === 'login' ? 'Kirilmoqda...' : "Ro'yxatdan o'tilmoqda..."}
                   </>
                 ) : (
                   <>

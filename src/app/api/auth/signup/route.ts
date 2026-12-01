@@ -64,14 +64,6 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Telefon raqami barcha rollar uchun majburiy
-    if (!cleanPhone || cleanPhone.length < 7) {
-      return NextResponse.json(
-        { error: 'Aniq telefon raqamingizni kiriting (masalan: +998 90 123 45 67)' },
-        { status: 400 }
-      )
-    }
-
     // ── 1. FUQARO UCHUN TEKSHIRUV: Shahar/Viloyat majburiy ──
     if (validatedRole === 'citizen') {
       if (!cleanCity) {
@@ -190,8 +182,8 @@ export async function POST(request: NextRequest) {
         name: name,
         full_name: name,
         role: validatedRole,
-        phone: phone || null,
-        city: city || (validatedRole === 'advocate' ? 'Toshkent' : 'Toshkent'),
+        ...(cleanPhone ? { phone: cleanPhone } : {}),
+        ...(cleanCity ? { city: cleanCity } : {}),
         is_active: true,
         status: 'active',
         created_at: now,
